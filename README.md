@@ -1,0 +1,6 @@
+For Educational Purposes Only 
+I DONT CONDONE ANY CHEATING IN ANY GAME
+BE SMART AND USE IT SMARTLY
+IF NOT WORKING MAKE SURE TO CONTACT ME 
+Discord 2w5c 
+Email markogomnarko@gmail.com
