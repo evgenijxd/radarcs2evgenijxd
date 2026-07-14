@@ -1,0 +1,334 @@
+<!-- ================================================================
+     CS2 RADAR WEB CHEAT – HTML + JAVASCRIPT (CLIENT SIDE)
+     This is the web interface. Host this on any free web host.
+     The cheat reads player positions from a local server/script.
+     ================================================================ -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CS2 Radar</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #0a0a0a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Courier New', monospace;
+            color: #0f0;
+        }
+        #radar {
+            background: #111;
+            border: 2px solid #0f0;
+            border-radius: 50%;
+            width: 600px;
+            height: 600px;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0,255,0,0.1);
+        }
+        #radar::before {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 2px;
+            height: 100%;
+            background: rgba(0,255,0,0.1);
+            transform: translate(-50%, -50%);
+        }
+        #radar::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            height: 2px;
+            width: 100%;
+            background: rgba(0,255,0,0.1);
+            transform: translate(-50%, -50%);
+        }
+        .ring { position: absolute; border: 1px solid rgba(0,255,0,0.1); border-radius: 50%; }
+        .ring-1 { width: 80%; height: 80%; top: 10%; left: 10%; }
+        .ring-2 { width: 40%; height: 40%; top: 30%; left: 30%; }
+        .center-dot {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            width: 8px;
+            height: 8px;
+            background: #0f0;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            box-shadow: 0 0 20px #0f0;
+        }
+        .player {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            transform: translate(-50%, -50%);
+            transition: all 0.05s linear;
+            z-index: 5;
+        }
+        .player.enemy { background: #ff0040; box-shadow: 0 0 20px #ff0040; }
+        .player.team { background: #00ff80; box-shadow: 0 0 20px #00ff80; }
+        .player .label {
+            position: absolute;
+            top: -16px;
+            left: 50%;
+            transform: translateX(-50%);
+            font-size: 8px;
+            color: rgba(255,255,255,0.6);
+            white-space: nowrap;
+        }
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(0,255,0,0.4);
+            font-size: 12px;
+            text-align: center;
+            background: rgba(0,0,0,0.8);
+            padding: 8px 16px;
+            border-radius: 4px;
+            border: 1px solid rgba(0,255,0,0.1);
+        }
+        #status {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            color: rgba(0,255,0,0.4);
+            font-size: 10px;
+        }
+        .header {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #0f0;
+            font-size: 14px;
+            letter-spacing: 4px;
+            opacity: 0.3;
+        }
+        .legend {
+            position: absolute;
+            bottom: 60px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 20px;
+            font-size: 10px;
+            color: rgba(255,255,255,0.3);
+        }
+        .legend span { display: flex; align-items: center; gap: 6px; }
+        .legend .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        .dot.enemy { background: #ff0040; }
+        .dot.team { background: #00ff80; }
+    </style>
+</head>
+<body>
+
+<div id="radar">
+    <div class="header">RADAR</div>
+    <div class="ring ring-1"></div>
+    <div class="ring ring-2"></div>
+    <div class="center-dot"></div>
+    <div id="status">● CONNECTED</div>
+    <div id="info">waiting for data...</div>
+    <div class="legend">
+        <span><span class="dot enemy"></span> enemy</span>
+        <span><span class="dot team"></span> teammate</span>
+    </div>
+    <!-- Players will be injected here by JavaScript -->
+</div>
+
+<script>
+// ================================================================
+// CS2 RADAR – WEBSOCKET OR FETCH IMPLEMENTATION
+// ================================================================
+
+const radar = document.getElementById('radar');
+const info = document.getElementById('info');
+
+// ================================================================
+// 1. CONFIGURATION – CHANGE THESE TO MATCH YOUR SOURCE
+// ================================================================
+const USE_WEBSOCKET = false;   // Set to true if using WebSocket
+const USE_FETCH = true;       // Set to true if polling a local server
+const FETCH_URL = "http://localhost:8080/players"; // Your local server endpoint
+const WS_URL = "ws://localhost:8080/ws";
+const POLL_INTERVAL = 100;    // ms (10 updates per second)
+// ================================================================
+
+// Store player elements
+const playerElements = {};
+let playerData = [];
+
+// ================================================================
+// 2. UPDATE RADAR WITH PLAYER POSITIONS
+// ================================================================
+function updateRadar(players) {
+    playerData = players;
+
+    // Update existing or create new player elements
+    players.forEach(p => {
+        const id = p.id || p.name || 'unknown';
+        let el = playerElements[id];
+
+        if (!el) {
+            el = document.createElement('div');
+            el.className = `player ${p.team === 1 ? 'team' : 'enemy'}`;
+            radar.appendChild(el);
+            playerElements[id] = el;
+        }
+
+        // Position on radar (center is 0,0)
+        // Normalize to -1..1 range (adjust for your game's world scale)
+        const x = p.x / 2000;   // Example: divide by max world distance
+        const y = p.y / 2000;
+        const radius = 280;     // Radar radius in pixels
+        const px = 300 + (x * radius);
+        const py = 300 - (y * radius); // Y is inverted in screen coordinates
+
+        el.style.left = px + 'px';
+        el.style.top = py + 'px';
+
+        // Update label
+        let label = el.querySelector('.label');
+        if (!label) {
+            label = document.createElement('span');
+            label.className = 'label';
+            el.appendChild(label);
+        }
+        label.textContent = p.name || id;
+
+        // Set visibility based on whether player is on radar
+        el.style.display = (px > 0 && px < 600 && py > 0 && py < 600) ? 'block' : 'none';
+    });
+
+    // Remove players that are no longer in the list
+    const currentIds = new Set(players.map(p => p.id || p.name || 'unknown'));
+    Object.keys(playerElements).forEach(id => {
+        if (!currentIds.has(id)) {
+            const el = playerElements[id];
+            el.remove();
+            delete playerElements[id];
+        }
+    });
+
+    // Update info
+    info.textContent = `players: ${players.length} | last update: ${new Date().toLocaleTimeString()}`;
+}
+
+// ================================================================
+// 3. FETCH DATA FROM LOCAL SERVER (POLLING)
+// ================================================================
+async function fetchPlayers() {
+    try {
+        const resp = await fetch(FETCH_URL, {
+            headers: { 'Cache-Control': 'no-cache' }
+        });
+        if (!resp.ok) {
+            info.textContent = `⚠️ server error: ${resp.status}`;
+            return;
+        }
+        const data = await resp.json();
+        if (data && data.players) {
+            updateRadar(data.players);
+        } else if (Array.isArray(data)) {
+            updateRadar(data);
+        } else {
+            info.textContent = '⚠️ invalid data format';
+        }
+    } catch (e) {
+        info.textContent = `⚠️ connection error: ${e.message}`;
+    }
+}
+
+// ================================================================
+// 4. WEBSOCKET CONNECTION (ALTERNATIVE)
+// ================================================================
+function connectWebSocket() {
+    const ws = new WebSocket(WS_URL);
+
+    ws.onopen = () => {
+        info.textContent = '🟢 websocket connected';
+    };
+
+    ws.onmessage = (event) => {
+        try {
+            const data = JSON.parse(event.data);
+            if (data && data.players) {
+                updateRadar(data.players);
+            } else if (Array.isArray(data)) {
+                updateRadar(data);
+            }
+        } catch (e) {
+            // ignore invalid messages
+        }
+    };
+
+    ws.onerror = (e) => {
+        info.textContent = '⚠️ websocket error';
+    };
+
+    ws.onclose = () => {
+        info.textContent = '🔴 websocket disconnected – reconnecting...';
+        setTimeout(connectWebSocket, 3000);
+    };
+}
+
+// ================================================================
+// 5. START THE RADAR
+// ================================================================
+if (USE_WEBSOCKET) {
+    connectWebSocket();
+} else if (USE_FETCH) {
+    // Poll the local server
+    fetchPlayers();
+    setInterval(fetchPlayers, POLL_INTERVAL);
+} else {
+    // Demo mode – generate random fake data
+    info.textContent = '🔶 DEMO MODE – random players';
+    function generateFakeData() {
+        const players = [];
+        const names = ['Raze', 'Jett', 'Phoenix', 'Sage', 'Cypher', 'Brimstone', 'Omen', 'Viper', 'Sova', 'Killjoy'];
+        for (let i = 0; i < 4 + Math.floor(Math.random() * 6); i++) {
+            players.push({
+                id: i,
+                name: names[i % names.length] + (i > 5 ? '' : ''),
+                team: Math.random() > 0.5 ? 1 : 2,
+                x: (Math.random() - 0.5) * 2000,
+                y: (Math.random() - 0.5) * 2000
+            });
+        }
+        updateRadar(players);
+    }
+    generateFakeData();
+    setInterval(generateFakeData, 1000);
+}
+
+// ================================================================
+// 6. KEYBOARD SHORTCUTS
+// ================================================================
+document.addEventListener('keydown', (e) => {
+    if (e.key === 'r' || e.key === 'R') {
+        if (USE_FETCH) {
+            fetchPlayers();
+            info.textContent = '🔄 manual refresh';
+        }
+    }
+    if (e.key === 'f' || e.key === 'F') {
+        document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+});
+
+console.log('[CS2 Radar] Started. Press R to refresh, F for fullscreen.');
+</script>
+</body>
+</html>
